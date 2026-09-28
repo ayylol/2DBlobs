@@ -29,7 +29,7 @@ uint64_t g_mouse_bstate;
 // 
 int32_t visualization_mode = 1;
 bool visualization_centers = false;
-bool show_stats = false;
+bool show_stats = true;
 
 
 void init_ncurses();
@@ -61,7 +61,7 @@ struct timespec timespec_sub(struct timespec start, struct timespec end);
 void printw_timespec(struct timespec time);
 struct timespec timers[10] = {};
 
-#define BLOB_COUNT 1000
+#define BLOB_COUNT 10000
 vec2_t blob_positions[BLOB_COUNT] = { };
 
 void add_blob(
@@ -85,20 +85,21 @@ void add_blob(
       float x_base_world = ((2*(x_base-((w-h)/2.f)))/(float)h)-1;
       // Calculate X offsets
       // x_pos = x_base_world + offset*slot_size
-      __m512 offsets_ = _mm512_set_ps( 15.0, 14.0, 13.0, 12.0, 11.0, 10.0, 9.0, 8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0, 0.0 );
-      __m512 offsets = _mm512_mul_ps(_mm512_set1_ps(slot_size), offsets_);
+      __m512 offsets = _mm512_mul_ps(
+            _mm512_setr_ps( 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0 ),
+            _mm512_set1_ps(slot_size)
+          );
       __m512 x_positions = _mm512_add_ps(offsets, _mm512_set1_ps(x_base_world));
 
       // Calculate distance
       __m512 x_diffs = _mm512_sub_ps(_mm512_set1_ps(blob_pos.x), x_positions);
-      __m512 x_dot_components = _mm512_mul_ps(x_diffs, x_diffs);
-      __m512 dots = _mm512_add_ps(x_dot_components, _mm512_set1_ps(y_dot_component));
+      __m512 dots = _mm512_fmadd_ps(x_diffs, x_diffs, _mm512_set1_ps(y_dot_component));
 
       __m512 distance = _mm512_sqrt_ps(dots);
-      
       __m512 distance_over_support = _mm512_div_ps(distance, _mm512_set1_ps(blob_support));
+
       // Calculate result if r < support/3: 1-3(distance/support)^2
-      __m512 value_less_than_a_third =
+      __m512 value_lt_support_over_three =
         _mm512_sub_ps(_mm512_set1_ps(1.f),
             _mm512_mul_ps(_mm512_set1_ps(3.f),
               _mm512_mul_ps(distance_over_support, distance_over_support)
@@ -107,7 +108,7 @@ void add_blob(
       
       // Calculate result if r > support/3: 1.5 * (1 - distance/support)^2
       __m512 one_minus_distance_over_support = _mm512_sub_ps(_mm512_set1_ps(1.f), distance_over_support);
-      __m512 value_more_than_a_third =
+      __m512 value_lt_support =
         _mm512_mul_ps(_mm512_set1_ps(1.5f), _mm512_mul_ps(one_minus_distance_over_support, one_minus_distance_over_support));
       
       // Default to r >= support in register
@@ -115,17 +116,17 @@ void add_blob(
 
       // blend in r < support
       __mmask16 mask_lt_support = _mm512_cmplt_ps_mask(distance, _mm512_set1_ps(blob_support));
-      contributions = _mm512_mask_blend_ps(mask_lt_support, contributions, value_more_than_a_third);
+      contributions = _mm512_mask_blend_ps(mask_lt_support, contributions, value_lt_support);
 
       // blend in r < support/3
       __mmask16 mask_lt_support_over_three = _mm512_cmplt_ps_mask(distance, _mm512_set1_ps(blob_support/3.f));
-      contributions = _mm512_mask_blend_ps(mask_lt_support_over_three, contributions, value_less_than_a_third);
+      contributions = _mm512_mask_blend_ps(mask_lt_support_over_three, contributions, value_lt_support_over_three);
      
       // Multiply result by strength
       contributions = _mm512_mul_ps(contributions, _mm512_set1_ps(blob_strength));
 
       // Store contribution into scalar field only if mask allows us!
-      __m512i grid_offsets = _mm512_set_epi32( 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 );
+      __m512i grid_offsets = _mm512_setr_epi32( 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 );
 
       __m512i x_bases = _mm512_set1_epi32(x_base);
       __m512i x_grid_positions = _mm512_add_epi32(grid_offsets, x_bases);
@@ -285,8 +286,8 @@ void draw_heat_map(canvas_t canvas){
   }
 }
 void draw_isosurface(canvas_t canvas, float isosurface, color_t color){
-  for (int y=0; y<canvas.h-1; y++){
-    for (int x=0; x<canvas.w-1; x++){
+  for (int y=0; y<canvas.h-1; y+=1){
+    for (int x=0; x<canvas.w-1; x+=1){
       int8_t v0=scalar_field[rawdraw_get_i(canvas.w,x,   y)]   > isosurface;
       int8_t v1=scalar_field[rawdraw_get_i(canvas.w,x+1, y)]   > isosurface;
       int8_t v2=scalar_field[rawdraw_get_i(canvas.w,x,   y+1)] > isosurface;
