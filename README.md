@@ -1,4 +1,5 @@
 # 2D Blending Blobs
+![cover](blobs.gif)
 
 Blending blobs in 2D written all in C, and accelerated using AVX512.
 The renderer is inspired by [Mike Acton's braille ncurses game engine](https://www.altdevarts.com/p/a-simple-main-game-loop-with-ncurses). 
